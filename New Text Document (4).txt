@@ -1,0 +1,666 @@
+зделай сайт notejs+javascript html import { motion } from 'motion/react';
+import { useEffect, useRef, useState, useMemo } from 'react';
+
+const buildKeyframes = (from, steps) => {
+  const keys = new Set([...Object.keys(from), ...steps.flatMap(s => Object.keys(s))]);
+
+  const keyframes = {};
+  keys.forEach(k => {
+    keyframes[k] = [from[k], ...steps.map(s => s[k])];
+  });
+  return keyframes;
+};
+
+const BlurText = ({
+  text = '',
+  delay = 200,
+  className = '',
+  animateBy = 'words',
+  direction = 'top',
+  threshold = 0.1,
+  rootMargin = '0px',
+  animationFrom,
+  animationTo,
+  easing = t => t,
+  onAnimationComplete,
+  stepDuration = 0.35
+}) => {
+  const elements = animateBy === 'words' ? text.split(' ') : text.split('');
+  const [inView, setInView] = useState(false);
+  const ref = useRef(null);
+
+  useEffect(() => {
+    if (!ref.current) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) {
+          setInView(true);
+          observer.unobserve(ref.current);
+        }
+      },
+      { threshold, rootMargin }
+    );
+    observer.observe(ref.current);
+    return () => observer.disconnect();
+  }, [threshold, rootMargin]);
+
+  const defaultFrom = useMemo(
+    () =>
+      direction === 'top' ? { filter: 'blur(10px)', opacity: 0, y: -50 } : { filter: 'blur(10px)', opacity: 0, y: 50 },
+    [direction]
+  );
+
+  const defaultTo = useMemo(
+    () => [
+      {
+        filter: 'blur(5px)',
+        opacity: 0.5,
+        y: direction === 'top' ? 5 : -5
+      },
+      { filter: 'blur(0px)', opacity: 1, y: 0 }
+    ],
+    [direction]
+  );
+
+  const fromSnapshot = animationFrom ?? defaultFrom;
+  const toSnapshots = animationTo ?? defaultTo;
+
+  const stepCount = toSnapshots.length + 1;
+  const totalDuration = stepDuration * (stepCount - 1);
+  const times = Array.from({ length: stepCount }, (_, i) => (stepCount === 1 ? 0 : i / (stepCount - 1)));
+
+  return (
+    <p ref={ref} className={className} style={{ display: 'flex', flexWrap: 'wrap' }}>
+      {elements.map((segment, index) => {
+        const animateKeyframes = buildKeyframes(fromSnapshot, toSnapshots);
+
+        const spanTransition = {
+          duration: totalDuration,
+          times,
+          delay: (index * delay) / 1000
+        };
+        spanTransition.ease = easing;
+
+        return (
+          <motion.span
+            className="inline-block will-change-[transform,filter,opacity]"
+            key={index}
+            initial={fromSnapshot}
+            animate={inView ? animateKeyframes : fromSnapshot}
+            transition={spanTransition}
+            onAnimationComplete={index === elements.length - 1 ? onAnimationComplete : undefined}
+          >
+            {segment === ' ' ? '\u00A0' : segment}
+            {animateBy === 'words' && index < elements.length - 1 && '\u00A0'}
+          </motion.span>
+        );
+      })}
+    </p>
+  );
+};
+
+export default BlurText;
+вот ето главная анимка блюр текста при входе написано uno beta самый луший майнкрафт клиент там придумай в скрол в низ там что у нас есть в клиенте типу килааура обходы фт риливорлд и холиворлд и скрол в низ вот анимка поставь import React, { useEffect, useRef, useState, useMemo } from 'react';
+
+import './GradualBlur.css';
+
+const DEFAULT_CONFIG = {
+  position: 'bottom',
+  strength: 2,
+  height: '6rem',
+  divCount: 5,
+  exponential: false,
+  zIndex: 1000,
+  animated: false,
+  duration: '0.3s',
+  easing: 'ease-out',
+  opacity: 1,
+  curve: 'linear',
+  responsive: false,
+  target: 'parent',
+  className: '',
+  style: {}
+};
+
+const PRESETS = {
+  top: { position: 'top', height: '6rem' },
+  bottom: { position: 'bottom', height: '6rem' },
+  left: { position: 'left', height: '6rem' },
+  right: { position: 'right', height: '6rem' },
+  subtle: { height: '4rem', strength: 1, opacity: 0.8, divCount: 3 },
+  intense: { height: '10rem', strength: 4, divCount: 8, exponential: true },
+  smooth: { height: '8rem', curve: 'bezier', divCount: 10 },
+  sharp: { height: '5rem', curve: 'linear', divCount: 4 },
+  header: { position: 'top', height: '8rem', curve: 'ease-out' },
+  footer: { position: 'bottom', height: '8rem', curve: 'ease-out' },
+  sidebar: { position: 'left', height: '6rem', strength: 2.5 },
+  'page-header': { position: 'top', height: '10rem', target: 'page', strength: 3 },
+  'page-footer': { position: 'bottom', height: '10rem', target: 'page', strength: 3 }
+};
+
+const CURVE_FUNCTIONS = {
+  linear: p => p,
+  bezier: p => p * p * (3 - 2 * p),
+  'ease-in': p => p * p,
+  'ease-out': p => 1 - Math.pow(1 - p, 2),
+  'ease-in-out': p => (p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2)
+};
+
+const mergeConfigs = (...configs) => configs.reduce((acc, c) => ({ ...acc, ...c }), {});
+const getGradientDirection = position =>
+  ({
+    top: 'to top',
+    bottom: 'to bottom',
+    left: 'to left',
+    right: 'to right'
+  })[position] || 'to bottom';
+
+const debounce = (fn, wait) => {
+  let t;
+  return (...a) => {
+    clearTimeout(t);
+    t = setTimeout(() => fn(...a), wait);
+  };
+};
+
+const useResponsiveDimension = (responsive, config, key) => {
+  const [value, setValue] = useState(config[key]);
+  useEffect(() => {
+    if (!responsive) return;
+    const calc = () => {
+      const w = window.innerWidth;
+      let v = config[key];
+      if (w <= 480 && config[`mobile${key[0].toUpperCase() + key.slice(1)}`])
+        v = config[`mobile${key[0].toUpperCase() + key.slice(1)}`];
+      else if (w <= 768 && config[`tablet${key[0].toUpperCase() + key.slice(1)}`])
+        v = config[`tablet${key[0].toUpperCase() + key.slice(1)}`];
+      else if (w <= 1024 && config[`desktop${key[0].toUpperCase() + key.slice(1)}`])
+        v = config[`desktop${key[0].toUpperCase() + key.slice(1)}`];
+      setValue(v);
+    };
+    const debounced = debounce(calc, 100);
+    calc();
+    window.addEventListener('resize', debounced);
+    return () => window.removeEventListener('resize', debounced);
+  }, [responsive, config, key]);
+  return responsive ? value : config[key];
+};
+
+const useIntersectionObserver = (ref, shouldObserve = false) => {
+  const [isVisible, setIsVisible] = useState(!shouldObserve);
+
+  useEffect(() => {
+    if (!shouldObserve || !ref.current) return;
+
+    const observer = new IntersectionObserver(([entry]) => setIsVisible(entry.isIntersecting), { threshold: 0.1 });
+
+    observer.observe(ref.current);
+    return () => observer.disconnect();
+  }, [ref, shouldObserve]);
+
+  return isVisible;
+};
+
+function GradualBlur(props) {
+  const containerRef = useRef(null);
+  const [isHovered, setIsHovered] = useState(false);
+
+  const config = useMemo(() => {
+    const presetConfig = props.preset && PRESETS[props.preset] ? PRESETS[props.preset] : {};
+    return mergeConfigs(DEFAULT_CONFIG, presetConfig, props);
+  }, [props]);
+
+  const responsiveHeight = useResponsiveDimension(config.responsive, config, 'height');
+  const responsiveWidth = useResponsiveDimension(config.responsive, config, 'width');
+
+  const isVisible = useIntersectionObserver(containerRef, config.animated === 'scroll');
+
+  const blurDivs = useMemo(() => {
+    const divs = [];
+    const increment = 100 / config.divCount;
+    const currentStrength =
+      isHovered && config.hoverIntensity ? config.strength * config.hoverIntensity : config.strength;
+
+    const curveFunc = CURVE_FUNCTIONS[config.curve] || CURVE_FUNCTIONS.linear;
+
+    for (let i = 1; i <= config.divCount; i++) {
+      let progress = i / config.divCount;
+      progress = curveFunc(progress);
+
+      let blurValue;
+      if (config.exponential) {
+        blurValue = Math.pow(2, progress * 4) * 0.0625 * currentStrength;
+      } else {
+        blurValue = 0.0625 * (progress * config.divCount + 1) * currentStrength;
+      }
+
+      const p1 = Math.round((increment * i - increment) * 10) / 10;
+      const p2 = Math.round(increment * i * 10) / 10;
+      const p3 = Math.round((increment * i + increment) * 10) / 10;
+      const p4 = Math.round((increment * i + increment * 2) * 10) / 10;
+
+      let gradient = `transparent ${p1}%, black ${p2}%`;
+      if (p3 <= 100) gradient += `, black ${p3}%`;
+      if (p4 <= 100) gradient += `, transparent ${p4}%`;
+
+      const direction = getGradientDirection(config.position);
+
+      const divStyle = {
+        position: 'absolute',
+        inset: '0',
+        maskImage: `linear-gradient(${direction}, ${gradient})`,
+        WebkitMaskImage: `linear-gradient(${direction}, ${gradient})`,
+        backdropFilter: `blur(${blurValue.toFixed(3)}rem)`,
+        WebkitBackdropFilter: `blur(${blurValue.toFixed(3)}rem)`,
+        opacity: config.opacity,
+        transition:
+          config.animated && config.animated !== 'scroll'
+            ? `backdrop-filter ${config.duration} ${config.easing}`
+            : undefined
+      };
+
+      divs.push(<div key={i} style={divStyle} />);
+    }
+
+    return divs;
+  }, [config, isHovered]);
+
+  const containerStyle = useMemo(() => {
+    const isVertical = ['top', 'bottom'].includes(config.position);
+    const isHorizontal = ['left', 'right'].includes(config.position);
+    const isPageTarget = config.target === 'page';
+
+    const baseStyle = {
+      position: isPageTarget ? 'fixed' : 'absolute',
+      pointerEvents: config.hoverIntensity ? 'auto' : 'none',
+      opacity: isVisible ? 1 : 0,
+      transition: config.animated ? `opacity ${config.duration} ${config.easing}` : undefined,
+      zIndex: isPageTarget ? config.zIndex + 100 : config.zIndex,
+      ...config.style
+    };
+
+    if (isVertical) {
+      baseStyle.height = responsiveHeight;
+      baseStyle.width = responsiveWidth || '100%';
+      baseStyle[config.position] = 0;
+      baseStyle.left = 0;
+      baseStyle.right = 0;
+    } else if (isHorizontal) {
+      baseStyle.width = responsiveWidth || responsiveHeight;
+      baseStyle.height = '100%';
+      baseStyle[config.position] = 0;
+      baseStyle.top = 0;
+      baseStyle.bottom = 0;
+    }
+
+    return baseStyle;
+  }, [config, responsiveHeight, responsiveWidth, isVisible]);
+
+  const { hoverIntensity, animated, onAnimationComplete, duration } = config;
+
+  useEffect(() => {
+    if (isVisible && animated === 'scroll' && onAnimationComplete) {
+      const ms = parseFloat(duration) * 1000;
+      const t = setTimeout(() => onAnimationComplete(), ms);
+      return () => clearTimeout(t);
+    }
+  }, [isVisible, animated, onAnimationComplete, duration]);
+
+  return (
+    <div
+      ref={containerRef}
+      className={`gradual-blur ${config.target === 'page' ? 'gradual-blur-page' : 'gradual-blur-parent'} ${config.className}`}
+      style={containerStyle}
+      onMouseEnter={hoverIntensity ? () => setIsHovered(true) : undefined}
+      onMouseLeave={hoverIntensity ? () => setIsHovered(false) : undefined}
+    >
+      <div
+        className="gradual-blur-inner"
+        style={{
+          position: 'relative',
+          width: '100%',
+          height: '100%'
+        }}
+      >
+        {blurDivs}
+      </div>
+    </div>
+  );
+}
+
+const GradualBlurMemo = React.memo(GradualBlur);
+GradualBlurMemo.displayName = 'GradualBlur';
+GradualBlurMemo.PRESETS = PRESETS;
+GradualBlurMemo.CURVE_FUNCTIONS = CURVE_FUNCTIONS;
+export default GradualBlurMemo;
+
+const injectStyles = () => {
+  if (typeof document === 'undefined') return;
+
+  const styleId = 'gradual-blur-styles';
+  if (document.getElementById(styleId)) return;
+
+  const styleElement = document.createElement('style');
+  styleElement.id = styleId;
+  styleElement.textContent = `
+  .gradual-blur { pointer-events: none; transition: opacity 0.3s ease-out; }
+  .gradual-blur-parent { overflow: hidden; }
+  .gradual-blur-inner { pointer-events: none; }`;
+
+  document.head.appendChild(styleElement);
+};
+
+if (typeof document !== 'undefined') {
+  injectStyles();
+}
+бграунд import { Renderer, Program, Mesh, Color, Triangle } from 'ogl';
+import { useEffect, useRef } from 'react';
+
+import './Aurora.css';
+
+const VERT = `#version 300 es
+in vec2 position;
+void main() {
+  gl_Position = vec4(position, 0.0, 1.0);
+}
+`;
+
+const FRAG = `#version 300 es
+precision highp float;
+
+uniform float uTime;
+uniform float uAmplitude;
+uniform vec3 uColorStops[3];
+uniform vec2 uResolution;
+uniform float uBlend;
+
+out vec4 fragColor;
+
+vec3 permute(vec3 x) {
+  return mod(((x * 34.0) + 1.0) * x, 289.0);
+}
+
+float snoise(vec2 v){
+  const vec4 C = vec4(
+      0.211324865405187, 0.366025403784439,
+      -0.577350269189626, 0.024390243902439
+  );
+  vec2 i  = floor(v + dot(v, C.yy));
+  vec2 x0 = v - i + dot(i, C.xx);
+  vec2 i1 = (x0.x > x0.y) ? vec2(1.0, 0.0) : vec2(0.0, 1.0);
+  vec4 x12 = x0.xyxy + C.xxzz;
+  x12.xy -= i1;
+  i = mod(i, 289.0);
+
+  vec3 p = permute(
+      permute(i.y + vec3(0.0, i1.y, 1.0))
+    + i.x + vec3(0.0, i1.x, 1.0)
+  );
+
+  vec3 m = max(
+      0.5 - vec3(
+          dot(x0, x0),
+          dot(x12.xy, x12.xy),
+          dot(x12.zw, x12.zw)
+      ), 
+      0.0
+  );
+  m = m * m;
+  m = m * m;
+
+  vec3 x = 2.0 * fract(p * C.www) - 1.0;
+  vec3 h = abs(x) - 0.5;
+  vec3 ox = floor(x + 0.5);
+  vec3 a0 = x - ox;
+  m *= 1.79284291400159 - 0.85373472095314 * (a0*a0 + h*h);
+
+  vec3 g;
+  g.x  = a0.x  * x0.x  + h.x  * x0.y;
+  g.yz = a0.yz * x12.xz + h.yz * x12.yw;
+  return 130.0 * dot(m, g);
+}
+
+struct ColorStop {
+  vec3 color;
+  float position;
+};
+
+#define COLOR_RAMP(colors, factor, finalColor) {              \
+  int index = 0;                                            \
+  for (int i = 0; i < 2; i++) {                               \
+     ColorStop currentColor = colors[i];                    \
+     bool isInBetween = currentColor.position <= factor;    \
+     index = int(mix(float(index), float(i), float(isInBetween))); \
+  }                                                         \
+  ColorStop currentColor = colors[index];                   \
+  ColorStop nextColor = colors[index + 1];                  \
+  float range = nextColor.position - currentColor.position; \
+  float lerpFactor = (factor - currentColor.position) / range; \
+  finalColor = mix(currentColor.color, nextColor.color, lerpFactor); \
+}
+
+void main() {
+  vec2 uv = gl_FragCoord.xy / uResolution;
+  
+  ColorStop colors[3];
+  colors[0] = ColorStop(uColorStops[0], 0.0);
+  colors[1] = ColorStop(uColorStops[1], 0.5);
+  colors[2] = ColorStop(uColorStops[2], 1.0);
+  
+  vec3 rampColor;
+  COLOR_RAMP(colors, uv.x, rampColor);
+  
+  float height = snoise(vec2(uv.x * 2.0 + uTime * 0.1, uTime * 0.25)) * 0.5 * uAmplitude;
+  height = exp(height);
+  height = (uv.y * 2.0 - height + 0.2);
+  float intensity = 0.6 * height;
+  
+  float midPoint = 0.20;
+  float auroraAlpha = smoothstep(midPoint - uBlend * 0.5, midPoint + uBlend * 0.5, intensity);
+  
+  vec3 auroraColor = intensity * rampColor;
+  
+  fragColor = vec4(auroraColor * auroraAlpha, auroraAlpha);
+}
+`;
+
+export default function Aurora(props) {
+  const { colorStops = ['#5227FF', '#7cff67', '#5227FF'], amplitude = 1.0, blend = 0.5 } = props;
+  const propsRef = useRef(props);
+  propsRef.current = props;
+
+  const ctnDom = useRef(null);
+
+  useEffect(() => {
+    const ctn = ctnDom.current;
+    if (!ctn) return;
+
+    const renderer = new Renderer({
+      alpha: true,
+      premultipliedAlpha: true,
+      antialias: true
+    });
+    const gl = renderer.gl;
+    gl.clearColor(0, 0, 0, 0);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.canvas.style.backgroundColor = 'transparent';
+
+    let program;
+
+    function resize() {
+      if (!ctn) return;
+      const width = ctn.offsetWidth;
+      const height = ctn.offsetHeight;
+      renderer.setSize(width, height);
+      if (program) {
+        program.uniforms.uResolution.value = [width, height];
+      }
+    }
+    window.addEventListener('resize', resize);
+
+    const geometry = new Triangle(gl);
+    if (geometry.attributes.uv) {
+      delete geometry.attributes.uv;
+    }
+
+    const colorStopsArray = colorStops.map(hex => {
+      const c = new Color(hex);
+      return [c.r, c.g, c.b];
+    });
+
+    program = new Program(gl, {
+      vertex: VERT,
+      fragment: FRAG,
+      uniforms: {
+        uTime: { value: 0 },
+        uAmplitude: { value: amplitude },
+        uColorStops: { value: colorStopsArray },
+        uResolution: { value: [ctn.offsetWidth, ctn.offsetHeight] },
+        uBlend: { value: blend }
+      }
+    });
+
+    const mesh = new Mesh(gl, { geometry, program });
+    ctn.appendChild(gl.canvas);
+
+    let animateId = 0;
+    const update = t => {
+      animateId = requestAnimationFrame(update);
+      const { time = t * 0.01, speed = 1.0 } = propsRef.current;
+      program.uniforms.uTime.value = time * speed * 0.1;
+      program.uniforms.uAmplitude.value = propsRef.current.amplitude ?? 1.0;
+      program.uniforms.uBlend.value = propsRef.current.blend ?? blend;
+      const stops = propsRef.current.colorStops ?? colorStops;
+      program.uniforms.uColorStops.value = stops.map(hex => {
+        const c = new Color(hex);
+        return [c.r, c.g, c.b];
+      });
+      renderer.render({ scene: mesh });
+    };
+    animateId = requestAnimationFrame(update);
+
+    resize();
+
+    return () => {
+      cancelAnimationFrame(animateId);
+      window.removeEventListener('resize', resize);
+      if (ctn && gl.canvas.parentNode === ctn) {
+        ctn.removeChild(gl.canvas);
+      }
+      gl.getExtension('WEBGL_lose_context')?.loseContext();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [amplitude]);
+
+  return <div ref={ctnDom} className="aurora-container" />;
+}
+используй всякие приколы шрифты например из дизайна там много полезных офсетов для сайта и кнопка для скачиванея но я потом кину сыку что бы качало щяс добавь кнопку /* From Uiverse.io by adamgiebl */ 
+.cssbuttons-io-button {
+  background: #a370f0;
+  color: white;
+  font-family: inherit;
+  padding: 0.35em;
+  padding-left: 1.2em;
+  font-size: 17px;
+  font-weight: 500;
+  border-radius: 0.9em;
+  border: none;
+  letter-spacing: 0.05em;
+  display: flex;
+  align-items: center;
+  box-shadow: inset 0 0 1.6em -0.6em #714da6;
+  overflow: hidden;
+  position: relative;
+  height: 2.8em;
+  padding-right: 3.3em;
+  cursor: pointer;
+}
+
+.cssbuttons-io-button .icon {
+  background: white;
+  margin-left: 1em;
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 2.2em;
+  width: 2.2em;
+  border-radius: 0.7em;
+  box-shadow: 0.1em 0.1em 0.6em 0.2em #7b52b9;
+  right: 0.3em;
+  transition: all 0.3s;
+}
+
+.cssbuttons-io-button:hover .icon {
+  width: calc(100% - 0.6em);
+}
+
+.cssbuttons-io-button .icon svg {
+  width: 1.1em;
+  transition: transform 0.3s;
+  color: #7b52b9;
+}
+
+.cssbuttons-io-button:hover .icon svg {
+  transform: translateX(0.1em);
+}
+
+.cssbuttons-io-button:active .icon {
+  transform: scale(0.95);
+}
+ето для тгк но я еще добовять не буду пока что /* From Uiverse.io by adamgiebl */ 
+button {
+  font-family: inherit;
+  font-size: 20px;
+  background: royalblue;
+  color: white;
+  padding: 0.7em 1em;
+  padding-left: 0.9em;
+  display: flex;
+  align-items: center;
+  border: none;
+  border-radius: 16px;
+  overflow: hidden;
+  transition: all 0.2s;
+  cursor: pointer;
+}
+
+button span {
+  display: block;
+  margin-left: 0.3em;
+  transition: all 0.3s ease-in-out;
+}
+
+button svg {
+  display: block;
+  transform-origin: center center;
+  transition: transform 0.3s ease-in-out;
+}
+
+button:hover .svg-wrapper {
+  animation: fly-1 0.6s ease-in-out infinite alternate;
+}
+
+button:hover svg {
+  transform: translateX(1.2em) rotate(45deg) scale(1.1);
+}
+
+button:hover span {
+  transform: translateX(5em);
+}
+
+button:active {
+  transform: scale(0.95);
+}
+
+@keyframes fly-1 {
+  from {
+    transform: translateY(0.1em);
+  }
+
+  to {
+    transform: translateY(-0.1em);
+  }
+}
+все кнопки ксс все делай братик 
